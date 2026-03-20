@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAR 测绘带宽度与波束宽度关系</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: #f5f4f0;
+    color: #2c2c2a;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  .container {
+    max-width: 860px;
+    width: 100%;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 4px;
+    letter-spacing: -0.3px;
+  }
+
+  .subtitle {
+    font-size: 13px;
+    color: #888780;
+    margin-bottom: 20px;
+  }
+
+  .canvas-wrap {
+    background: #fff;
+    border-radius: 12px;
+    border: 1px solid #e4e3df;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    cursor: default;
+  }
+
+  .results {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .result-card {
+    background: #fff;
+    border-radius: 10px;
+    border: 1px solid #e4e3df;
+    padding: 10px 14px;
+  }
+
+  .result-card .label {
+    font-size: 11px;
+    color: #888780;
+    margin-bottom: 2px;
+  }
+
+  .result-card .value {
+    font-size: 20px;
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    color: #2c2c2a;
+  }
+
+  .controls {
+    background: #fff;
+    border-radius: 12px;
+    border: 1px solid #e4e3df;
+    padding: 16px 20px;
+  }
+
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 8px 0;
+  }
+
+  .ctrl-row label {
+    font-size: 13px;
+    color: #5f5e5a;
+    min-width: 110px;
+    font-weight: 500;
+  }
+
+  .ctrl-row input[type=range] {
+    flex: 1;
+    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: #d3d1c7;
+    border-radius: 2px;
+    outline: none;
+  }
+
+  .ctrl-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #2c2c2a;
+    cursor: pointer;
+    border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  }
+
+  .ctrl-row .val {
+    min-width: 76px;
+    text-align: right;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    color: #2c2c2a;
+  }
+
+  .legend {
+    display: flex;
+    gap: 20px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e4e3df;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #5f5e5a;
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  .legend-line {
+    width: 20px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  @media (max-width: 640px) {
+    .results { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>星载 SAR 测绘带宽度与波束宽度</h1>
+  <p class="subtitle">拖动参数滑块观察几何关系变化</p>
+
+  <div class="canvas-wrap">
+    <canvas id="cv"></canvas>
+  </div>
+
+  <div class="results">
+    <div class="result-card">
+      <div class="label">测绘带宽度 SW</div>
+      <div class="value" id="o-sw">—</div>
+    </div>
+    <div class="result-card">
+      <div class="label">波束宽度 θ_el</div>
+      <div class="value" id="o-bw">—</div>
+    </div>
+    <div class="result-card">
+      <div class="label">所需天线高度</div>
+      <div class="value" id="o-ah">—</div>
+    </div>
+    <div class="result-card">
+      <div class="label">入射角 θ_i</div>
+      <div class="value" id="o-inc">—</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl-row">
+      <label>轨道高度 H</label>
+      <input type="range" id="c-alt" min="300" max="1000" value="600" step="10" oninput="draw()">
+      <span class="val" id="v-alt">600 km</span>
+    </div>
+    <div class="ctrl-row">
+      <label>视角 θ_L</label>
+      <input type="range" id="c-look" min="15" max="50" value="30" step="1" oninput="draw()">
+      <span class="val" id="v-look">30°</span>
+    </div>
+    <div class="ctrl-row">
+      <label>波束宽度 θ_el</label>
+      <input type="range" id="c-bw" min="1" max="12" value="5" step="0.5" oninput="draw()">
+      <span class="val" id="v-bw">5.0°</span>
+    </div>
+    <div class="ctrl-row">
+      <label>波长 λ</label>
+      <input type="range" id="c-wl" min="1" max="30" value="5.6" step="0.1" oninput="draw()">
+      <span class="val" id="v-wl">5.6 cm</span>
+    </div>
+
+    <div class="legend">
+      <div class="legend-item"><div class="legend-line" style="background:#534AB7"></div>θ_L 视角（星下点→波束中心）</div>
+      <div class="legend-item"><div class="legend-line" style="background:#D85A30"></div>θ_el 波束宽度（近边→远边）</div>
+      <div class="legend-item"><div class="legend-line" style="background:#1D9E75"></div>SW 地面测绘带</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const DEG = Math.PI / 180;
+
+function resize() {
+  const w = cv.parentElement.clientWidth - 40;
+  const h = Math.min(w * 0.65, 480);
+  cv.width = w * 2;
+  cv.height = h * 2;
+  cv.style.height = h + 'px';
+  ctx.scale(2, 2);
+  draw();
+}
+
+function drawArc(cx, cy, r, startAngle, endAngle, color, lineWidth, dashed) {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, startAngle, endAngle, false);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  if (dashed) ctx.setLineDash(dashed);
+  else ctx.setLineDash([]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawArrowArc(cx, cy, r, startAngle, endAngle, color, lineWidth) {
+  drawArc(cx, cy, r, startAngle, endAngle, color, lineWidth, null);
+
+  const tipAngle = endAngle;
+  const tx = cx + r * Math.cos(tipAngle);
+  const ty = cy + r * Math.sin(tipAngle);
+  const perpAngle = tipAngle + Math.PI / 2;
+  const aLen = 7;
+  const aSpread = 0.4;
+
+  ctx.beginPath();
+  ctx.moveTo(tx + aLen * Math.cos(perpAngle + Math.PI - aSpread), ty + aLen * Math.sin(perpAngle + Math.PI - aSpread));
+  ctx.lineTo(tx, ty);
+  ctx.lineTo(tx + aLen * Math.cos(perpAngle + Math.PI + aSpread), ty + aLen * Math.sin(perpAngle + Math.PI + aSpread));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+}
+
+function dot(x, y, r, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function line(x1, y1, x2, y2, color, width, dash) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  if (dash) ctx.setLineDash(dash);
+  else ctx.setLineDash([]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function text(str, x, y, opts = {}) {
+  const size = opts.size || 12;
+  const weight = opts.weight || 400;
+  const color = opts.color || '#5f5e5a';
+  const align = opts.align || 'left';
+  const baseline = opts.baseline || 'middle';
+  ctx.font = `${weight} ${size}px 'Noto Sans SC', sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(str, x, y);
+}
+
+function monoText(str, x, y, opts = {}) {
+  const size = opts.size || 12;
+  const weight = opts.weight || 500;
+  const color = opts.color || '#2c2c2a';
+  const align = opts.align || 'left';
+  ctx.font = `${weight} ${size}px 'JetBrains Mono', monospace`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(str, x, y);
+}
+
+function draw() {
+  const W = cv.width / 2;
+  const H_cv = cv.height / 2;
+
+  const H_km = +document.getElementById('c-alt').value;
+  const thetaL_deg = +document.getElementById('c-look').value;
+  const thetaEl_deg = +document.getElementById('c-bw').value;
+  const lambda_cm = +document.getElementById('c-wl').value;
+  const lambda_m = lambda_cm / 100;
+
+  document.getElementById('v-alt').textContent = H_km + ' km';
+  document.getElementById('v-look').textContent = thetaL_deg + '°';
+  document.getElementById('v-bw').textContent = thetaEl_deg.toFixed(1) + '°';
+  document.getElementById('v-wl').textContent = lambda_cm.toFixed(1) + ' cm';
+
+  const thetaL = thetaL_deg * DEG;
+  const thetaEl = thetaEl_deg * DEG;
+  const thetaNear = thetaL - thetaEl / 2;
+  const thetaFar = thetaL + thetaEl / 2;
+
+  const SW_km = H_km * (Math.tan(thetaFar) - Math.tan(thetaNear));
+  const incAngle_deg = Math.round(Math.atan(Math.tan(thetaFar)) / DEG);
+  const H_ant = 0.886 * lambda_m / thetaEl;
+
+  document.getElementById('o-sw').textContent = Math.round(SW_km) + ' km';
+  document.getElementById('o-bw').textContent = thetaEl_deg.toFixed(1) + '°';
+  document.getElementById('o-ah').textContent = H_ant.toFixed(2) + ' m';
+  document.getElementById('o-inc').textContent = '~' + incAngle_deg + '°';
+
+  ctx.clearRect(0, 0, W, H_cv);
+
+  // coordinate system:
+  // satellite at (satX, satY)
+  // "down" is +y direction on screen
+  // nadir line goes straight down from satellite
+  // look angle is measured from nadir (straight down) toward right
+  // so on screen: nadir = angle PI/2 in standard math coords (pointing down)
+  // beam center direction on screen: rotated clockwise from down by thetaL
+  // screen angle of nadir direction = PI/2 (pointing down)
+  // screen angle of beam center = PI/2 - thetaL ... wait no.
+  //
+  // Let me think carefully:
+  // In screen coords: x goes right, y goes DOWN
+  // Nadir direction from satellite: straight down = (0, +1) = screen angle PI/2
+  // The beam points to the RIGHT of nadir.
+  // Look angle thetaL is measured from nadir toward the beam.
+  // On screen, rotating from "down" toward "right" means DECREASING the standard math angle.
+  // Wait: standard math angle is measured CCW from +x axis.
+  // "Down" = +y = angle -PI/2 (or equivalently 3PI/2 or -90deg)
+  // Actually let's use: angle 0 = right, PI/2 = down (screen coords with y-down)
+  // Then nadir = straight down from satellite = angle PI/2
+  // Beam center = rotated from nadir toward right by thetaL
+  //   = angle (PI/2 - thetaL) ... no
+  //
+  // Let me just compute endpoint coordinates directly.
+  // From satellite at (satX, satY):
+  // nadir point on ground: (satX, groundY)
+  // beam hits ground at horizontal offset = H * tan(angle_from_nadir)
+  // near edge offset = H * tan(thetaNear)
+  // far edge offset = H * tan(thetaFar)
+  // center offset = H * tan(thetaL)
+  // All offsets are to the RIGHT of nadir on screen.
+
+  const margin = 60;
+  const satX = W * 0.28;
+  const satY = 50;
+  const availH = H_cv - satY - 70;
+  const scale = availH / H_km;
+  const groundY = satY + H_km * scale;
+
+  const nadirX = satX;
+  const nearX = satX + H_km * Math.tan(thetaNear) * scale;
+  const farX = satX + H_km * Math.tan(thetaFar) * scale;
+  const cenX = satX + H_km * Math.tan(thetaL) * scale;
+
+  // ---- ground ----
+  ctx.fillStyle = '#f0efe8';
+  ctx.fillRect(0, groundY, W, H_cv - groundY);
+  line(0, groundY, W, groundY, '#b4b2a9', 1.5);
+  text('地面', 12, groundY + 14, { size: 11, color: '#888780' });
+
+  // ---- beam fill (triangle) ----
+  ctx.beginPath();
+  ctx.moveTo(satX, satY);
+  ctx.lineTo(nearX, groundY);
+  ctx.lineTo(farX, groundY);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(239, 159, 39, 0.07)';
+  ctx.fill();
+
+  // ---- nadir dashed line ----
+  line(satX, satY + 16, satX, groundY, '#b4b2a9', 0.8, [4, 3]);
+  text('星下点', nadirX, groundY + 14, { size: 11, color: '#888780', align: 'center' });
+
+  // ---- beam edge lines (dashed orange) ----
+  line(satX, satY, nearX, groundY, '#EF9F27', 1, [5, 4]);
+  line(satX, satY, farX, groundY, '#EF9F27', 1, [5, 4]);
+
+  // ---- beam center line (solid) ----
+  line(satX, satY, cenX, groundY, '#D85A30', 1.8);
+
+  // ---- H dimension line ----
+  const hx = satX - 36;
+  line(hx, satY + 2, hx, groundY - 2, '#888780', 0.8);
+  dot(hx, satY + 2, 2, '#888780');
+  dot(hx, groundY - 2, 2, '#888780');
+  text('H = ' + H_km + ' km', hx - 6, (satY + groundY) / 2, { size: 11, align: 'right', color: '#5f5e5a' });
+
+  // ---- SW ground marker ----
+  line(nearX, groundY, farX, groundY, '#1D9E75', 4);
+  line(nearX, groundY - 8, nearX, groundY + 8, '#1D9E75', 1.5);
+  line(farX, groundY - 8, farX, groundY + 8, '#1D9E75', 1.5);
+  const swMidX = (nearX + farX) / 2;
+  // SW dimension line below
+  line(nearX + 4, groundY + 22, farX - 4, groundY + 22, '#0F6E56', 0.8);
+  dot(nearX + 4, groundY + 22, 2, '#0F6E56');
+  dot(farX - 4, groundY + 22, 2, '#0F6E56');
+  text('SW = ' + Math.round(SW_km) + ' km', swMidX, groundY + 38, { size: 13, weight: 600, color: '#0F6E56', align: 'center' });
+  text('测绘带宽度', swMidX, groundY + 52, { size: 10, color: '#0F6E56', align: 'center' });
+
+  // near/far labels
+  text('近距', nearX, groundY - 14, { size: 11, align: 'center', color: '#5f5e5a' });
+  text('远距', farX, groundY - 14, { size: 11, align: 'center', color: '#5f5e5a' });
+
+  // ---- satellite icon ----
+  ctx.fillStyle = '#5f5e5a';
+  const bw_icon = 30, bh_icon = 16;
+  ctx.beginPath();
+  ctx.roundRect(satX - bw_icon / 2, satY - bh_icon / 2, bw_icon, bh_icon, 3);
+  ctx.fill();
+  ctx.fillStyle = '#888780';
+  ctx.fillRect(satX - 20, satY + bh_icon / 2, 40, 4);
+  text('SAR 卫星', satX, satY - 16, { size: 12, weight: 500, color: '#2c2c2a', align: 'center' });
+
+  // ==================================================
+  // ANGLE ANNOTATIONS — computed correctly
+  // ==================================================
+  //
+  // Key insight: On the SCREEN with y-down:
+  // - The nadir direction from satellite is STRAIGHT DOWN: screen vector (0, +1)
+  // - The beam center goes DOWN and to the RIGHT.
+  // - To draw arcs, we need screen angles.
+  //
+  // For ctx.arc(): angle 0 = rightward (+x), increases clockwise (because y is down).
+  // Nadir direction = straight down = screen angle PI/2
+  // 
+  // A line from satellite to ground point at horizontal offset dx, vertical offset dy:
+  //   screen angle = atan2(dy, dx) = atan2(groundY - satY, targetX - satX)
+  //
+  // For the nadir line: dx=0, dy=positive → atan2(+, 0) = PI/2. Correct.
+  // For the beam center: dx=cenX-satX (positive), dy=groundY-satY (positive)
+  //   → angle in quadrant 1, between 0 and PI/2. atan2 gives correct value.
+
+  const dy = groundY - satY;
+  const dxNear = nearX - satX;
+  const dxFar = farX - satX;
+  const dxCen = cenX - satX;
+
+  const screenAngleNadir = Math.atan2(dy, 0);           // = PI/2
+  const screenAngleCen   = Math.atan2(dy, dxCen);       // beam center
+  const screenAngleNear  = Math.atan2(dy, dxNear);      // near edge
+  const screenAngleFar   = Math.atan2(dy, dxFar);       // far edge
+
+  // θ_L arc: from beam center to nadir (nadir has larger screen angle = more downward)
+  // Arc goes from screenAngleCen to screenAngleNadir
+  const rL = 55;
+  drawArrowArc(satX, satY, rL, screenAngleCen, screenAngleNadir, '#534AB7', 2);
+  dot(satX + rL * Math.cos(screenAngleNadir), satY + rL * Math.sin(screenAngleNadir), 3, '#534AB7');
+  dot(satX + rL * Math.cos(screenAngleCen), satY + rL * Math.sin(screenAngleCen), 3, '#534AB7');
+
+  // θ_L label: place at the midpoint of the arc, offset outward to the left
+  const midAngleL = (screenAngleCen + screenAngleNadir) / 2;
+  const labelLx = satX + (rL + 12) * Math.cos(midAngleL);
+  const labelLy = satY + (rL + 12) * Math.sin(midAngleL);
+  monoText('θ_L = ' + thetaL_deg + '°', labelLx - 70, labelLy - 2, { size: 13, weight: 600, color: '#534AB7' });
+  text('视角', labelLx - 70, labelLy + 14, { size: 11, color: '#534AB7' });
+  // leader line
+  line(labelLx - 16, labelLy - 2, labelLx - 3, labelLy - 2, '#534AB7', 0.5);
+
+  // θ_el arc: from far edge to near edge (near has larger screen angle = more vertical)
+  // Near edge is "more downward" = larger screen angle
+  // Far edge is "more tilted" = smaller screen angle
+  const rE = 100;
+  drawArrowArc(satX, satY, rE, screenAngleFar, screenAngleNear, '#D85A30', 2);
+  dot(satX + rE * Math.cos(screenAngleNear), satY + rE * Math.sin(screenAngleNear), 3, '#D85A30');
+  dot(satX + rE * Math.cos(screenAngleFar), satY + rE * Math.sin(screenAngleFar), 3, '#D85A30');
+
+  // θ_el label: place at midpoint of the arc, offset outward to the right
+  const midAngleE = (screenAngleNear + screenAngleFar) / 2;
+  const labelEx = satX + (rE + 14) * Math.cos(midAngleE);
+  const labelEy = satY + (rE + 14) * Math.sin(midAngleE);
+  monoText('θ_el = ' + thetaEl_deg.toFixed(1) + '°', labelEx + 8, labelEy - 2, { size: 13, weight: 600, color: '#D85A30' });
+  text('3dB 波束宽度', labelEx + 8, labelEy + 14, { size: 11, color: '#D85A30' });
+  // leader line
+  line(labelEx + 6, labelEy - 2, labelEx - 1, labelEy - 2, '#D85A30', 0.5);
+
+  // ---- beam center label ----
+  const bcLabelX = (satX + cenX) / 2 + 14;
+  const bcLabelY = (satY + groundY) / 2;
+  text('波束中心', bcLabelX, bcLabelY, { size: 11, color: '#D85A30' });
+
+  // ---- formula box (right side) ----
+  const bx = W * 0.62;
+  const by = 30;
+  const bw = W * 0.36;
+  const bh = 195;
+
+  ctx.fillStyle = '#fafaf8';
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#e4e3df';
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+
+  let ty = by + 22;
+  text('核心公式', bx + 14, ty, { size: 13, weight: 600, color: '#2c2c2a' });
+  ty += 28;
+  text('天线高度 → 波束宽度:', bx + 14, ty, { size: 11, color: '#888780' });
+  ty += 18;
+  monoText('θ_el ≈ 0.886·λ / H_ant', bx + 14, ty, { size: 12, color: '#D85A30' });
+  ty += 26;
+  text('波束宽度 → 测绘带 (精确):', bx + 14, ty, { size: 11, color: '#888780' });
+  ty += 18;
+  monoText('SW = H·[tan(θ_L+θ_el/2)', bx + 14, ty, { size: 11, color: '#0F6E56' });
+  ty += 16;
+  monoText('    − tan(θ_L−θ_el/2)]', bx + 14, ty, { size: 11, color: '#0F6E56' });
+  ty += 26;
+  text('小角度近似:', bx + 14, ty, { size: 11, color: '#888780' });
+  ty += 18;
+  monoText('SW ≈ H·θ_el / cos²(θ_L)', bx + 14, ty, { size: 12, color: '#0F6E56' });
+
+  // ---- computed values box ----
+  const by2 = by + bh + 12;
+  const bh2 = 78;
+  ctx.fillStyle = '#fafaf8';
+  ctx.beginPath();
+  ctx.roundRect(bx, by2, bw, bh2, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#e4e3df';
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+
+  let ty2 = by2 + 22;
+  text('当前计算结果', bx + 14, ty2, { size: 13, weight: 600, color: '#2c2c2a' });
+  ty2 += 22;
+  monoText('H_ant = ' + H_ant.toFixed(2) + ' m', bx + 14, ty2, { size: 12, color: '#5f5e5a' });
+  ty2 += 20;
+  const swApprox = H_km * thetaEl / Math.pow(Math.cos(thetaL), 2);
+  monoText('SW 精确=' + Math.round(SW_km) + 'km  近似≈' + Math.round(swApprox) + 'km', bx + 14, ty2, { size: 11, color: '#5f5e5a' });
+}
+
+window.addEventListener('resize', resize);
+resize();
+</script>
+</body>
+</html>
